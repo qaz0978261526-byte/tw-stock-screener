@@ -1,13 +1,27 @@
 import json
+import math
+import time
 from collections import Counter
 from datetime import datetime, timedelta, timezone
+import pandas as pd
 import requests
+import yfinance as yf
 
 DATA_FILE = "stocks.json"
 HEADERS = {"User-Agent": "Mozilla/5.0"}
 
 # 非 28xx 的常見金融股代號，可視需要增補
 FINANCE_EXTRA_CODES = {"5880", "5876", "6005", "6024"}
+
+# 技術面預篩條件（避免一次對 Yahoo Finance 抓上千檔遭限流）
+TECH_PREFILTER = {
+    "max_pe": 25.0,
+    "max_pb": 4.0,
+    "min_op_margin": 0.0,
+    "min_lots": 300,
+    "max_tickers": 400,
+    "batch_size": 40,
+}
 
 # 官方 OpenAPI 端點（免金鑰）
 TWSE_URLS = {
@@ -122,7 +136,6 @@ def fetch_market_stocks(market_name, urls, is_otc=False):
     margin_periods = Counter()
 
     for code, v in vals.items():
-        # 僅保留 4 碼一般普通股（排除 ETF、權證、特別股等）
         if not (len(code) == 4 and code.isdigit() and not code.startswith("00")):
             continue
 
@@ -165,7 +178,6 @@ def fetch_market_stocks(market_name, urls, is_otc=False):
         m_qtr = str(pick_field(m_row, ("季別",)) or "").strip()
         m_period = f"{m_year}Q{m_qtr}" if (m_year and m_qtr) else ""
 
-        # 僅收錄具備正本益比、正淨值比與完整核心欄位的股票
         if None in (pe, pb, dy, price, rev_yoy, op_margin):
             continue
         if pe <= 0 or pb <= 0 or price <= 0:
@@ -190,11 +202,173 @@ def fetch_market_stocks(market_name, urls, is_otc=False):
                 "rev_yoy": round(rev_yoy, 2),
                 "lots": int(lots),
                 "is_finance": is_finance,
+                # 技術面預設值（後續批次補齊）
+                "tech_status": "未分析",
+                "box_amp": None,
+                "bias20": None,
+                "vol_ratio": None,
             }
         )
 
-    print(f"[結果] {market_name} 寫入股票數：{len(items)} 檔")
+    print(f"[結果] {market_name} 基本面池：{len(items)} 檔")
     return items, rev_periods, margin_periods, True
+
+
+def extract_ticker_df(raw_df, ticker):
+    if raw_df is None or raw_df.empty:
+        return None
+    if isinstance(raw_df.columns, pd.MultiIndex):
+        lvl0 = raw_df.columns.get_level_values(0)
+        lvl1 = raw_df.columns.get_level_values(1)
+        if ticker in lvl0:
+            sub = raw_df[ticker]
+        elif ticker in lvl1:
+            sub = raw_df.xs(ticker, axis=1, level=1)
+        else:
+            return None
+    else:
+        sub = raw_df
+
+    needed = ["High", "Low", "Close", "Volume"]
+    if not all(col in sub.columns for col in needed):
+        return None
+
+    clean = pd.DataFrame()
+    for col in needed:
+        s = sub[col]
+        if isinstance(s, pd.DataFrame):
+            s = s.iloc[:, 0]
+        clean[col] = pd.to_numeric(s, errors="coerce")
+
+    clean = clean.dropna()
+    return clean if len(clean) >= 65 else None
+
+
+def analyze_technical(df):
+    close = df["Close"]
+    high = df["High"]
+    low = df["Low"]
+    vol = df["Volume"]
+
+    ma5 = close.rolling(5).mean()
+    ma20 = close.rolling(20).mean()
+    ma60 = close.rolling(60).mean()
+
+    c = float(close.iloc[-1])
+    m5 = float(ma5.iloc[-1])
+    m20 = float(ma20.iloc[-1])
+    m60 = float(ma60.iloc[-1])
+    m20_pre = float(ma20.iloc[-4])
+    m60_pre = float(ma60.iloc[-4])
+    m60_prev10 = float(ma60.iloc[-11])
+
+    if any(math.isnan(x) or x <= 0 for x in (c, m5, m20, m60, m20_pre, m60_pre, m60_prev10)):
+        return None
+
+    # 前 21 個交易日整理箱型（排除近 3 日，避免剛突破拉寬箱型）
+    base_high = float(high.iloc[-24:-3].max())
+    base_low = float(low.iloc[-24:-3].min())
+    if base_low <= 0:
+        return None
+
+    box_amp = (base_high - base_low) / base_low * 100.0
+    ma_gap_pre = abs(m20_pre - m60_pre) / m60_pre * 100.0
+    ma_gap_now = abs(m20 - m60) / m60 * 100.0
+    ma60_slope = (m60 - m60_prev10) / m60_prev10 * 100.0
+
+    bias20 = (c - m20) / m20 * 100.0
+    bias60 = (c - m60) / m60 * 100.0
+
+    vol_ma20 = float(vol.iloc[-24:-4].mean())
+    recent_max_vol = float(vol.iloc[-3:].max())
+    vol_ratio = (recent_max_vol / vol_ma20) if vol_ma20 > 0 else 0.0
+
+    # 1) 站上關鍵均線
+    above_all_ma = (c > m5) and (c > m20) and (c > m60) and (m5 >= m20 * 0.995)
+    # 2) 剛轉強：近 12~15 日曾處於月/季線下，或剛突破整理箱型上緣
+    was_below_ma = bool(
+        (close.iloc[-12:-1] < ma20.iloc[-12:-1]).any()
+        or (close.iloc[-15:-1] < ma60.iloc[-15:-1]).any()
+    )
+    breakout_box = (c >= base_high * 0.99) and (float(close.iloc[-4]) <= base_high)
+    # 3) 前段橫盤整理且季線止跌
+    is_consolidated = (box_amp <= 22.0) and (ma_gap_pre <= 8.0) and (ma60_slope >= -2.0)
+    # 4) 乖離尚未過熱
+    not_overheated = (0.0 <= bias20 <= 8.0) and (0.0 <= bias60 <= 12.0)
+    # 5) 出量攻擊
+    vol_confirmed = vol_ratio >= 1.3
+
+    if above_all_ma and (was_below_ma or breakout_box) and is_consolidated and not_overheated and vol_confirmed:
+        status = "剛剛反轉"
+    elif (box_amp <= 16.0) and (ma_gap_now <= 5.0) and (-3.5 <= bias20 <= 3.5) and (ma60_slope >= -2.0):
+        status = "整理待變"
+    elif (c > m20) and (c > m60) and (m20 >= m60):
+        status = "多頭延續"
+    else:
+        status = "偏弱/整理"
+
+    return {
+        "tech_status": status,
+        "box_amp": round(box_amp, 1),
+        "bias20": round(bias20, 1),
+        "vol_ratio": round(vol_ratio, 2),
+    }
+
+
+def enrich_technicals(items):
+    candidates = [
+        x
+        for x in items
+        if x["pe"] <= TECH_PREFILTER["max_pe"]
+        and x["pb"] <= TECH_PREFILTER["max_pb"]
+        and x["op_margin"] >= TECH_PREFILTER["min_op_margin"]
+        and x["lots"] >= TECH_PREFILTER["min_lots"]
+    ]
+    # 若超過上限，優先分析本益比低且流動性佳的標的
+    candidates.sort(key=lambda x: (x["pe"], -x["lots"]))
+    candidates = candidates[: TECH_PREFILTER["max_tickers"]]
+
+    ticker_map = {}
+    for x in candidates:
+        suffix = ".TW" if x["market"] == "上市" else ".TWO"
+        ticker_map[f"{x['code']}{suffix}"] = x
+
+    tickers = list(ticker_map.keys())
+    print(f"[技術面] 準備抓取 {len(tickers)} 檔近 6 個月日 K 線...")
+
+    batch_size = TECH_PREFILTER["batch_size"]
+    status_counter = Counter()
+    ok_count = 0
+
+    for i in range(0, len(tickers), batch_size):
+        chunk = tickers[i : i + batch_size]
+        try:
+            raw = yf.download(
+                tickers=chunk,
+                period="6mo",
+                interval="1d",
+                group_by="ticker",
+                auto_adjust=True,
+                progress=False,
+                threads=True,
+            )
+            for t in chunk:
+                sub = extract_ticker_df(raw, t)
+                if sub is None:
+                    continue
+                res = analyze_technical(sub)
+                if res:
+                    ticker_map[t].update(res)
+                    status_counter[res["tech_status"]] += 1
+                    ok_count += 1
+        except Exception as e:
+            print(f"[警告] K 線批次 {i // batch_size + 1} 抓取失敗：{e}")
+
+        if i + batch_size < len(tickers):
+            time.sleep(1.5)
+
+    print(f"[技術面] 完成分析 {ok_count}/{len(tickers)} 檔，分布：{dict(status_counter)}")
+    return ok_count, dict(status_counter)
 
 
 def main():
@@ -218,6 +392,7 @@ def main():
     if not all_items:
         raise RuntimeError("上市與上櫃皆未取得有效股票資料，保留原 stocks.json 不覆蓋。")
 
+    tech_count, tech_summary = enrich_technicals(all_items)
     all_items.sort(key=lambda x: x["code"])
 
     payload = {
@@ -226,6 +401,8 @@ def main():
         "rev_period": rev_periods.most_common(1)[0][0] if rev_periods else "",
         "margin_period": margin_periods.most_common(1)[0][0] if margin_periods else "",
         "total_pool": len(all_items),
+        "tech_analyzed": tech_count,
+        "tech_summary": tech_summary,
         "items": all_items,
     }
 
@@ -233,8 +410,8 @@ def main():
         json.dump(payload, f, ensure_ascii=False, separators=(",", ":"))
 
     print(
-        f"更新完成：{DATA_FILE}（共 {len(all_items)} 檔，市場：{markets_ok}，"
-        f"月營收期別：{payload['rev_period']}，營益率期別：{payload['margin_period']}）"
+        f"更新完成：{DATA_FILE}（共 {len(all_items)} 檔，K 線分析 {tech_count} 檔，"
+        f"剛剛反轉：{tech_summary.get('剛剛反轉', 0)} 檔）"
     )
 
 
