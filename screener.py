@@ -8,7 +8,15 @@ import requests
 import yfinance as yf
 
 DATA_FILE = "stocks.json"
-HEADERS = {"User-Agent": "Mozilla/5.0"}
+HEADERS = {
+    "User-Agent": (
+        "Mozilla/5.0 (Windows NT 10.0; Win64; x64) "
+        "AppleWebKit/537.36 (KHTML, like Gecko) "
+        "Chrome/131.0.0.0 Safari/537.36"
+    ),
+    "Accept": "application/json, text/plain, */*",
+    "Accept-Language": "zh-TW,zh;q=0.9,en;q=0.8",
+}
 
 # 非 28xx 的常見金融股代號，可視需要增補
 FINANCE_EXTRA_CODES = {"5880", "5876", "6005", "6024"}
@@ -19,7 +27,7 @@ TECH_PREFILTER = {
     "max_pb": 4.0,
     "min_op_margin": 0.0,
     "min_lots": 300,
-    "max_tickers": 400,
+    "max_tickers": 500,
     "batch_size": 40,
 }
 
@@ -35,7 +43,8 @@ TPEX_URLS = {
     "val": "https://www.tpex.org.tw/openapi/v1/tpex_mainboard_peratio_analysis",
     "day": "https://www.tpex.org.tw/openapi/v1/tpex_mainboard_daily_close_quotes",
     "rev": "https://www.tpex.org.tw/openapi/v1/mopsfin_t187ap05_O",
-    "margin": "https://www.tpex.org.tw/openapi/v1/mopsfin_t187ap17_O",
+    # 上櫃無 t187ap17_O，改抓一般業綜合損益表計算營業利益率
+    "margin": "https://www.tpex.org.tw/openapi/v1/mopsfin_t187ap06_O_ci",
 }
 
 
@@ -43,7 +52,7 @@ def to_float(val):
     if val is None:
         return None
     s = str(val).replace(",", "").replace("%", "").strip()
-    if s in ("", "-", "--", "N/A", "NaN"):
+    if s in ("", "-", "--", "---", "----", "N/A", "NaN"):
         return None
     try:
         return float(s)
@@ -51,13 +60,15 @@ def to_float(val):
         return None
 
 
-def pick_field(row, exact_keys=(), contains_keys=()):
+def pick_field(row, exact_keys=(), contains_keys=(), exclude_substrings=()):
     for k in exact_keys:
         if k in row and row[k] not in (None, ""):
             return row[k]
     for sub in contains_keys:
         for k, v in row.items():
             if sub in k and v not in (None, ""):
+                if any(ex in k for ex in exclude_substrings):
+                    continue
                 return v
     return None
 
@@ -69,14 +80,17 @@ def parse_period_num(val):
     return int(digits) if digits else 0
 
 
-def index_by_code(rows, code_exact, code_contains=(), period_keys=()):
+def index_by_code(rows, code_exact, code_contains=(), period_key_groups=()):
     mapped = {}
     for r in rows:
         code = str(pick_field(r, code_exact, code_contains) or "").strip()
         if not code:
             continue
-        if period_keys:
-            period = tuple(parse_period_num(r.get(k)) for k in period_keys)
+        if period_key_groups:
+            period = tuple(
+                parse_period_num(pick_field(r, exact_keys=grp))
+                for grp in period_key_groups
+            )
             prev = mapped.get(code)
             if prev is None or period >= prev[0]:
                 mapped[code] = (period, r)
@@ -85,10 +99,18 @@ def index_by_code(rows, code_exact, code_contains=(), period_keys=()):
     return {k: v[1] for k, v in mapped.items()}
 
 
-def fetch_json(url, optional=False):
+def fetch_json(url, optional=False, referer=None):
+    hdrs = dict(HEADERS)
+    if referer:
+        hdrs["Referer"] = referer
     try:
-        resp = requests.get(url, headers=HEADERS, timeout=25)
-        resp.raise_for_status()
+        resp = requests.get(url, headers=hdrs, timeout=25)
+        if not resp.ok:
+            msg = f"HTTP {resp.status_code} ({url})"
+            if optional:
+                print(f"[警告] 略過選用資料源：{msg}")
+                return []
+            raise RuntimeError(msg)
         data = resp.json()
         if not isinstance(data, list):
             print(f"[警告] {url} 回傳非清單格式：{type(data).__name__}")
@@ -108,27 +130,73 @@ def debug_keys(label, rows):
         print(f"[欄位檢查] {label} 無資料（0 筆）")
 
 
+def extract_op_margin(m_row):
+    if not m_row:
+        return None
+    # 1) 上市營益分析表直接提供營業利益率
+    direct = to_float(
+        pick_field(
+            m_row,
+            exact_keys=("營業利益率(%)(營業利益)/(營業收入)", "營業利益率(%)"),
+            contains_keys=("營業利益率",),
+        )
+    )
+    if direct is not None:
+        return direct
+
+    # 2) 上櫃綜合損益表（mopsfin_t187ap06_O_ci）：以 營業利益 ÷ 營業收入 計算
+    rev = to_float(
+        pick_field(
+            m_row,
+            exact_keys=("營業收入", "營業收入合計"),
+            contains_keys=("營業收入",),
+            exclude_substrings=("外", "增減", "去年", "累計", "前期", "率"),
+        )
+    )
+    op_inc = to_float(
+        pick_field(
+            m_row,
+            exact_keys=("營業利益（損失）", "營業利益(損失)", "營業利益"),
+            contains_keys=("營業利益",),
+            exclude_substrings=("率", "外"),
+        )
+    )
+    if rev is not None and op_inc is not None and rev > 0:
+        return (op_inc / rev) * 100.0
+    return None
+
+
 def fetch_market_stocks(market_name, urls, is_otc=False):
-    val_rows = fetch_json(urls["val"], optional=is_otc)
-    day_rows = fetch_json(urls["day"], optional=is_otc)
-    rev_rows = fetch_json(urls["rev"], optional=is_otc)
-    margin_rows = fetch_json(urls["margin"], optional=is_otc)
+    referer = "https://www.tpex.org.tw/" if is_otc else "https://openapi.twse.com.tw/"
+    val_rows = fetch_json(urls["val"], optional=is_otc, referer=referer)
+    day_rows = fetch_json(urls["day"], optional=is_otc, referer=referer)
+    rev_rows = fetch_json(urls["rev"], optional=True, referer=referer)
+    margin_rows = fetch_json(urls["margin"], optional=True, referer=referer)
 
     debug_keys(f"{market_name}-估值", val_rows)
     debug_keys(f"{market_name}-日收盤", day_rows)
     debug_keys(f"{market_name}-月營收", rev_rows)
-    debug_keys(f"{market_name}-營益分析", margin_rows)
+    debug_keys(f"{market_name}-營益/損益", margin_rows)
 
-    if not (val_rows and day_rows and rev_rows and margin_rows):
-        print(f"[提示] {market_name} 有資料源為空，略過該市場。")
+    # 只要估值與日收盤有資料就建立股票池（不因營益表缺漏而放棄整個市場）
+    if not (val_rows and day_rows):
+        print(f"[提示] {market_name} 估值或日收盤為空，略過該市場。")
         return [], Counter(), Counter(), False
 
     code_exact = ("SecuritiesCompanyCode", "Code", "公司代號")
     vals = index_by_code(val_rows, code_exact, ("Code", "代號"))
     days = index_by_code(day_rows, code_exact, ("Code", "代號"))
-    revs = index_by_code(rev_rows, ("公司代號",), ("代號",), period_keys=("資料年月",))
+    revs = index_by_code(
+        rev_rows,
+        ("公司代號", "SecuritiesCompanyCode"),
+        ("代號", "Code"),
+        period_key_groups=(("資料年月", "Date"),),
+    )
     margins = index_by_code(
-        margin_rows, ("公司代號",), ("代號",), period_keys=("年度", "季別")
+        margin_rows,
+        ("公司代號", "SecuritiesCompanyCode", "Code"),
+        ("代號", "Code"),
+        period_key_groups=(("年度", "Year"), ("季別", "Season")),
     )
 
     items = []
@@ -160,31 +228,25 @@ def fetch_market_stocks(market_name, urls, is_otc=False):
         )
         lots = round(vol_shares / 1000.0) if vol_shares is not None else 0
 
+        # 核心估值與股價必須有效
+        if None in (pe, pb, dy, price):
+            continue
+        if pe <= 0 or pb <= 0 or price <= 0:
+            continue
+
         r_row = revs.get(code, {})
         rev_yoy = to_float(
             pick_field(r_row, ("營業收入-去年同月增減(%)",), ("去年同月增減",))
         )
         rev_ym = str(pick_field(r_row, ("資料年月",), ("年月",)) or "").strip()
-
-        m_row = margins.get(code, {})
-        op_margin = to_float(
-            pick_field(
-                m_row,
-                ("營業利益率(%)(營業利益)/(營業收入)",),
-                ("營業利益率",),
-            )
-        )
-        m_year = str(pick_field(m_row, ("年度",)) or "").strip()
-        m_qtr = str(pick_field(m_row, ("季別",)) or "").strip()
-        m_period = f"{m_year}Q{m_qtr}" if (m_year and m_qtr) else ""
-
-        if None in (pe, pb, dy, price, rev_yoy, op_margin):
-            continue
-        if pe <= 0 or pb <= 0 or price <= 0:
-            continue
-
         if rev_ym:
             rev_periods[rev_ym] += 1
+
+        m_row = margins.get(code, {})
+        op_margin = extract_op_margin(m_row)
+        m_year = str(pick_field(m_row, ("年度", "Year")) or "").strip()
+        m_qtr = str(pick_field(m_row, ("季別", "Season")) or "").strip()
+        m_period = f"{m_year}Q{m_qtr}" if (m_year and m_qtr) else ""
         if m_period:
             margin_periods[m_period] += 1
 
@@ -198,11 +260,10 @@ def fetch_market_stocks(market_name, urls, is_otc=False):
                 "pe": round(pe, 2),
                 "pb": round(pb, 2),
                 "yield": round(dy, 2),
-                "op_margin": round(op_margin, 2),
-                "rev_yoy": round(rev_yoy, 2),
+                "op_margin": round(op_margin, 2) if op_margin is not None else None,
+                "rev_yoy": round(rev_yoy, 2) if rev_yoy is not None else None,
                 "lots": int(lots),
                 "is_finance": is_finance,
-                # 技術面預設值（後續批次補齊）
                 "tech_status": "未分析",
                 "box_amp": None,
                 "bias20": None,
@@ -210,7 +271,8 @@ def fetch_market_stocks(market_name, urls, is_otc=False):
             }
         )
 
-    print(f"[結果] {market_name} 基本面池：{len(items)} 檔")
+    opm_ok = sum(1 for x in items if x["op_margin"] is not None)
+    print(f"[結果] {market_name} 基本面池：{len(items)} 檔（含營益率：{opm_ok} 檔）")
     return items, rev_periods, margin_periods, True
 
 
@@ -265,7 +327,6 @@ def analyze_technical(df):
     if any(math.isnan(x) or x <= 0 for x in (c, m5, m20, m60, m20_pre, m60_pre, m60_prev10)):
         return None
 
-    # 前 21 個交易日整理箱型（排除近 3 日，避免剛突破拉寬箱型）
     base_high = float(high.iloc[-24:-3].max())
     base_low = float(low.iloc[-24:-3].min())
     if base_low <= 0:
@@ -283,19 +344,14 @@ def analyze_technical(df):
     recent_max_vol = float(vol.iloc[-3:].max())
     vol_ratio = (recent_max_vol / vol_ma20) if vol_ma20 > 0 else 0.0
 
-    # 1) 站上關鍵均線
     above_all_ma = (c > m5) and (c > m20) and (c > m60) and (m5 >= m20 * 0.995)
-    # 2) 剛轉強：近 12~15 日曾處於月/季線下，或剛突破整理箱型上緣
     was_below_ma = bool(
         (close.iloc[-12:-1] < ma20.iloc[-12:-1]).any()
         or (close.iloc[-15:-1] < ma60.iloc[-15:-1]).any()
     )
     breakout_box = (c >= base_high * 0.99) and (float(close.iloc[-4]) <= base_high)
-    # 3) 前段橫盤整理且季線止跌
     is_consolidated = (box_amp <= 22.0) and (ma_gap_pre <= 8.0) and (ma60_slope >= -2.0)
-    # 4) 乖離尚未過熱
     not_overheated = (0.0 <= bias20 <= 8.0) and (0.0 <= bias60 <= 12.0)
-    # 5) 出量攻擊
     vol_confirmed = vol_ratio >= 1.3
 
     if above_all_ma and (was_below_ma or breakout_box) and is_consolidated and not_overheated and vol_confirmed:
@@ -321,10 +377,9 @@ def enrich_technicals(items):
         for x in items
         if x["pe"] <= TECH_PREFILTER["max_pe"]
         and x["pb"] <= TECH_PREFILTER["max_pb"]
-        and x["op_margin"] >= TECH_PREFILTER["min_op_margin"]
         and x["lots"] >= TECH_PREFILTER["min_lots"]
+        and (x["op_margin"] is None or x["op_margin"] >= TECH_PREFILTER["min_op_margin"])
     ]
-    # 若超過上限，優先分析本益比低且流動性佳的標的
     candidates.sort(key=lambda x: (x["pe"], -x["lots"]))
     candidates = candidates[: TECH_PREFILTER["max_tickers"]]
 
@@ -410,8 +465,8 @@ def main():
         json.dump(payload, f, ensure_ascii=False, separators=(",", ":"))
 
     print(
-        f"更新完成：{DATA_FILE}（共 {len(all_items)} 檔，K 線分析 {tech_count} 檔，"
-        f"剛剛反轉：{tech_summary.get('剛剛反轉', 0)} 檔）"
+        f"更新完成：{DATA_FILE}（共 {len(all_items)} 檔，市場：{markets_ok}，"
+        f"K 線分析 {tech_count} 檔，剛剛反轉：{tech_summary.get('剛剛反轉', 0)} 檔）"
     )
 
 
