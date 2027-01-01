@@ -3,18 +3,19 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>台股「優質＋便宜」自動選股儀表板</title>
+  <title>台股「優質＋便宜＋線型反轉」自動選股儀表板</title>
   <script src="https://cdn.tailwindcss.com"></script>
 </head>
 <body class="bg-slate-950 text-slate-100 min-h-screen p-4 md:p-8 font-sans">
-  <div class="max-w-7xl mx-auto space-y-5">
+  <div class="max-w-[90rem] mx-auto space-y-5">
     <!-- Header -->
     <div class="flex flex-col md:flex-row md:items-end justify-between gap-3 border-b border-slate-800 pb-4">
       <div>
-        <h1 class="text-2xl md:text-3xl font-bold tracking-tight text-white">台股「優質＋便宜」選股雷達</h1>
+        <h1 class="text-2xl md:text-3xl font-bold tracking-tight text-white">台股「優質＋便宜＋線型」選股雷達</h1>
         <p id="meta-info" class="text-sm text-slate-400 mt-1">資料載入中...</p>
       </div>
       <div class="flex flex-wrap gap-2">
+        <button onclick="applyPreset('reversal')" class="px-3 py-1.5 rounded-lg text-xs font-medium bg-emerald-600 text-white hover:bg-emerald-500">優質＋剛剛反轉</button>
         <button onclick="applyPreset('strict')" class="px-3 py-1.5 rounded-lg text-xs font-medium bg-slate-800 text-slate-200 hover:bg-slate-700 border border-slate-700">嚴格精選</button>
         <button onclick="applyPreset('standard')" class="px-3 py-1.5 rounded-lg text-xs font-medium bg-indigo-600 text-white hover:bg-indigo-500">標準：優質＋便宜</button>
         <button onclick="applyPreset('relaxed')" class="px-3 py-1.5 rounded-lg text-xs font-medium bg-slate-800 text-slate-200 hover:bg-slate-700 border border-slate-700">放寬挖寶</button>
@@ -62,17 +63,28 @@
         </div>
       </div>
 
-      <div class="flex flex-wrap items-center justify-between gap-3 pt-1 border-t border-slate-800">
+      <div class="flex flex-wrap items-center justify-between gap-3 pt-2 border-t border-slate-800">
         <div class="flex flex-wrap items-center gap-4 text-sm">
+          <!-- 市場篩選 -->
           <div class="flex items-center gap-1.5">
             <span class="text-xs text-slate-400">市場：</span>
             <button onclick="setMarket('all')" id="mkt-all" class="mkt-btn px-2.5 py-1 rounded-md text-xs font-medium bg-cyan-700 text-white">全部</button>
             <button onclick="setMarket('上市')" id="mkt-上市" class="mkt-btn px-2.5 py-1 rounded-md text-xs font-medium bg-slate-800 text-slate-300 hover:bg-slate-700">上市</button>
             <button onclick="setMarket('上櫃')" id="mkt-上櫃" class="mkt-btn px-2.5 py-1 rounded-md text-xs font-medium bg-slate-800 text-slate-300 hover:bg-slate-700">上櫃</button>
           </div>
+
+          <!-- 線型篩選 -->
+          <div class="flex flex-wrap items-center gap-1.5">
+            <span class="text-xs text-slate-400">線型：</span>
+            <button onclick="setTech('all')" id="tech-all" class="tech-btn px-2.5 py-1 rounded-md text-xs font-medium bg-cyan-700 text-white">全部線型</button>
+            <button onclick="setTech('剛剛反轉')" id="tech-剛剛反轉" class="tech-btn px-2.5 py-1 rounded-md text-xs font-medium bg-slate-800 text-slate-300 hover:bg-slate-700">剛剛反轉</button>
+            <button onclick="setTech('整理待變')" id="tech-整理待變" class="tech-btn px-2.5 py-1 rounded-md text-xs font-medium bg-slate-800 text-slate-300 hover:bg-slate-700">整理待變</button>
+            <button onclick="setTech('多頭延續')" id="tech-多頭延續" class="tech-btn px-2.5 py-1 rounded-md text-xs font-medium bg-slate-800 text-slate-300 hover:bg-slate-700">多頭延續</button>
+          </div>
+
           <label class="inline-flex items-center gap-2 text-xs text-slate-300 cursor-pointer select-none">
             <input id="f-exclude-fin" type="checkbox" checked onchange="render()" class="rounded accent-cyan-500" />
-            排除常見金融股（28xx / 5880 / 5876 等）
+            排除常見金融股
           </label>
         </div>
         <div id="result-count" class="text-xs text-slate-300">符合條件：-- 檔</div>
@@ -81,8 +93,8 @@
 
     <!-- Reminder -->
     <div class="bg-amber-500/10 border border-amber-500/30 rounded-xl px-4 py-2.5 text-xs text-amber-200/90 leading-relaxed">
-      複核提醒：綜合評分採「低 PE、低 PB、高殖利率、高營益率、高營收 YoY」五項名次加總（<strong>分數越低越靠前</strong>）。
-      航運、記憶體、面板、鋼鐵等景氣循環股在高點常出現低 PE，點選代號複製後建議到財報狗或 Goodinfo 確認近 5 年 ROE 與自由現金流。
+      線型規則：<strong>剛剛反轉</strong>＝前期 21 日整理振幅 ≤ 22%、月季線糾結且季線止跌，近 3 日帶量（≥ 1.3 倍均量）剛站上 5/20/60MA 或突破箱型、且月線乖離 ≤ 8%；
+      <strong>整理待變</strong>＝低振幅壓縮貼近月季線、等待出量表態。僅針對預篩池（PE ≤ 25、PB ≤ 4、營益率 ≥ 0%、量 ≥ 300 張）抓取 K 線，點「K線」可直接打開技術圖複核。
     </div>
 
     <!-- Table -->
@@ -91,21 +103,25 @@
         <table class="w-full text-sm text-left whitespace-nowrap">
           <thead class="bg-slate-800/80 text-xs text-slate-300 select-none">
             <tr>
-              <th class="py-3 px-3 text-center">#</th>
-              <th onclick="toggleSort('score')" class="py-3 px-3 text-right cursor-pointer hover:text-white">綜合分 <span id="sort-score"></span></th>
-              <th onclick="toggleSort('code')" class="py-3 px-3 cursor-pointer hover:text-white">代號 / 名稱 <span id="sort-code"></span></th>
-              <th onclick="toggleSort('market')" class="py-3 px-3 text-center cursor-pointer hover:text-white">市場 <span id="sort-market"></span></th>
-              <th onclick="toggleSort('price')" class="py-3 px-3 text-right cursor-pointer hover:text-white">股價 <span id="sort-price"></span></th>
-              <th onclick="toggleSort('pe')" class="py-3 px-3 text-right cursor-pointer hover:text-white">本益比 <span id="sort-pe"></span></th>
-              <th onclick="toggleSort('pb')" class="py-3 px-3 text-right cursor-pointer hover:text-white">淨值比 <span id="sort-pb"></span></th>
-              <th onclick="toggleSort('yield')" class="py-3 px-3 text-right cursor-pointer hover:text-white">殖利率 <span id="sort-yield"></span></th>
-              <th onclick="toggleSort('op_margin')" class="py-3 px-3 text-right cursor-pointer hover:text-white">營益率 <span id="sort-op_margin"></span></th>
-              <th onclick="toggleSort('rev_yoy')" class="py-3 px-3 text-right cursor-pointer hover:text-white">營收 YoY <span id="sort-rev_yoy"></span></th>
-              <th onclick="toggleSort('lots')" class="py-3 px-3 text-right cursor-pointer hover:text-white">成交張數 <span id="sort-lots"></span></th>
+              <th class="py-3 px-2.5 text-center">#</th>
+              <th onclick="toggleSort('score')" class="py-3 px-2.5 text-right cursor-pointer hover:text-white">綜合分 <span id="sort-score"></span></th>
+              <th onclick="toggleSort('code')" class="py-3 px-2.5 cursor-pointer hover:text-white">代號 / 名稱 <span id="sort-code"></span></th>
+              <th onclick="toggleSort('market')" class="py-3 px-2.5 text-center cursor-pointer hover:text-white">市場 <span id="sort-market"></span></th>
+              <th onclick="toggleSort('tech_status')" class="py-3 px-2.5 text-center cursor-pointer hover:text-white">線型狀態 <span id="sort-tech_status"></span></th>
+              <th onclick="toggleSort('price')" class="py-3 px-2.5 text-right cursor-pointer hover:text-white">股價 <span id="sort-price"></span></th>
+              <th onclick="toggleSort('pe')" class="py-3 px-2.5 text-right cursor-pointer hover:text-white">本益比 <span id="sort-pe"></span></th>
+              <th onclick="toggleSort('pb')" class="py-3 px-2.5 text-right cursor-pointer hover:text-white">淨值比 <span id="sort-pb"></span></th>
+              <th onclick="toggleSort('yield')" class="py-3 px-2.5 text-right cursor-pointer hover:text-white">殖利率 <span id="sort-yield"></span></th>
+              <th onclick="toggleSort('op_margin')" class="py-3 px-2.5 text-right cursor-pointer hover:text-white">營益率 <span id="sort-op_margin"></span></th>
+              <th onclick="toggleSort('rev_yoy')" class="py-3 px-2.5 text-right cursor-pointer hover:text-white">營收 YoY <span id="sort-rev_yoy"></span></th>
+              <th onclick="toggleSort('box_amp')" class="py-3 px-2.5 text-right cursor-pointer hover:text-white">整理振幅 <span id="sort-box_amp"></span></th>
+              <th onclick="toggleSort('bias20')" class="py-3 px-2.5 text-right cursor-pointer hover:text-white">月線乖離 <span id="sort-bias20"></span></th>
+              <th onclick="toggleSort('vol_ratio')" class="py-3 px-2.5 text-right cursor-pointer hover:text-white">量比 <span id="sort-vol_ratio"></span></th>
+              <th onclick="toggleSort('lots')" class="py-3 px-2.5 text-right cursor-pointer hover:text-white">成交張數 <span id="sort-lots"></span></th>
             </tr>
           </thead>
           <tbody id="stock-tbody" class="divide-y divide-slate-800/70">
-            <tr><td colspan="11" class="py-10 text-center text-slate-400">資料載入中...</td></tr>
+            <tr><td colspan="15" class="py-10 text-center text-slate-400">資料載入中...</td></tr>
           </tbody>
         </table>
       </div>
@@ -118,10 +134,13 @@
   <script>
     let allStocks = [];
     let currentMarket = 'all';
+    let currentTech = 'all';
     let sortKey = 'score';
     let sortDesc = false;
     let showAll = false;
     const DEFAULT_LIMIT = 100;
+
+    const TECH_ORDER = { '剛剛反轉': 1, '整理待變': 2, '多頭延續': 3, '偏弱/整理': 4, '未分析': 5 };
 
     function escapeHtml(str) {
       return String(str)
@@ -164,18 +183,19 @@
 
         if (!allStocks.length) {
           metaEl.textContent = '尚未產出選股資料，請先至 GitHub Actions 手動執行 Weekly TW Stock Screener。';
-          tbody.innerHTML = '<tr><td colspan="11" class="py-10 text-center text-slate-400">目前沒有股票資料</td></tr>';
+          tbody.innerHTML = '<tr><td colspan="15" class="py-10 text-center text-slate-400">目前沒有股票資料</td></tr>';
           return;
         }
 
         const mkts = (data.markets || []).join('、') || '--';
-        const revP = data.rev_period ? `｜月營收期別：${data.rev_period}` : '';
-        const mrgP = data.margin_period ? `｜營益率期別：${data.margin_period}` : '';
-        metaEl.textContent = `最後更新：${data.updated_at}（來源：TWSE / TPEx OpenAPI｜市場：${mkts}｜股票池：${data.total_pool || allStocks.length} 檔${revP}${mrgP}）`;
+        const revP = data.rev_period ? `｜月營收：${data.rev_period}` : '';
+        const mrgP = data.margin_period ? `｜營益率：${data.margin_period}` : '';
+        const techInfo = data.tech_analyzed != null ? `｜K線分析：${data.tech_analyzed} 檔` : '';
+        metaEl.textContent = `最後更新：${data.updated_at}（來源：TWSE / TPEx / Yahoo｜市場：${mkts}｜股票池：${data.total_pool || allStocks.length} 檔${techInfo}${revP}${mrgP}）`;
         render();
       } catch (err) {
         metaEl.textContent = `尚未取得 stocks.json（${err.message}），請先執行一次 GitHub Actions 排程。`;
-        tbody.innerHTML = '<tr><td colspan="11" class="py-10 text-center text-slate-400">等待首次抓資料完成後重整頁面</td></tr>';
+        tbody.innerHTML = '<tr><td colspan="15" class="py-10 text-center text-slate-400">等待首次抓資料完成後重整頁面</td></tr>';
       }
     }
 
@@ -189,12 +209,24 @@
       render();
     }
 
+    function setTech(status) {
+      currentTech = status;
+      document.querySelectorAll('.tech-btn').forEach(btn => {
+        btn.className = 'tech-btn px-2.5 py-1 rounded-md text-xs font-medium bg-slate-800 text-slate-300 hover:bg-slate-700';
+      });
+      const activeColor = status === '剛剛反轉' ? 'bg-emerald-600 text-white' : 'bg-cyan-700 text-white';
+      document.getElementById(`tech-${status}`).className = `tech-btn px-2.5 py-1 rounded-md text-xs font-medium ${activeColor}`;
+      showAll = false;
+      render();
+    }
+
     function applyPreset(name) {
       const presets = {
-        strict:   { pe: '12', pb: '1.8', dy: '5', opm: '12', yoy: '5', lots: '500', exFin: true },
-        standard: { pe: '15', pb: '2.5', dy: '4', opm: '8',  yoy: '0', lots: '500', exFin: true },
-        relaxed:  { pe: '20', pb: '3.5', dy: '3', opm: '5',  yoy: '-5', lots: '300', exFin: true },
-        clear:    { pe: '',   pb: '',    dy: '',  opm: '',   yoy: '',  lots: '',    exFin: false },
+        reversal: { pe: '18', pb: '3.0', dy: '3', opm: '5',  yoy: '-5', lots: '300', exFin: true,  tech: '剛剛反轉' },
+        strict:   { pe: '12', pb: '1.8', dy: '5', opm: '12', yoy: '5',  lots: '500', exFin: true,  tech: 'all' },
+        standard: { pe: '15', pb: '2.5', dy: '4', opm: '8',  yoy: '0',  lots: '500', exFin: true,  tech: 'all' },
+        relaxed:  { pe: '20', pb: '3.5', dy: '3', opm: '5',  yoy: '-5', lots: '300', exFin: true,  tech: 'all' },
+        clear:    { pe: '',   pb: '',    dy: '',  opm: '',   yoy: '',   lots: '',    exFin: false, tech: 'all' },
       };
       const p = presets[name];
       document.getElementById('f-pe').value = p.pe;
@@ -207,7 +239,7 @@
       sortKey = 'score';
       sortDesc = false;
       showAll = false;
-      render();
+      setTech(p.tech);
     }
 
     function toggleSort(key) {
@@ -215,7 +247,7 @@
         sortDesc = !sortDesc;
       } else {
         sortKey = key;
-        sortDesc = ['yield', 'op_margin', 'rev_yoy', 'lots'].includes(key);
+        sortDesc = ['yield', 'op_margin', 'rev_yoy', 'vol_ratio', 'lots'].includes(key);
       }
       render();
     }
@@ -240,6 +272,18 @@
       }
     }
 
+    function techBadge(status) {
+      const s = status || '未分析';
+      const styles = {
+        '剛剛反轉': 'bg-emerald-500/20 text-emerald-300 border-emerald-500/40 font-semibold',
+        '整理待變': 'bg-amber-500/20 text-amber-300 border-amber-500/40',
+        '多頭延續': 'bg-cyan-500/15 text-cyan-300 border-cyan-500/30',
+        '偏弱/整理': 'bg-slate-700/50 text-slate-400 border-slate-700',
+        '未分析':   'bg-slate-800/60 text-slate-500 border-slate-800',
+      };
+      return `<span class="text-[11px] px-2 py-0.5 rounded-full border ${styles[s] || styles['未分析']}">${escapeHtml(s)}</span>`;
+    }
+
     function render() {
       const search = document.getElementById('f-search').value.trim().toLowerCase();
       const maxPe = parseOpt('f-pe');
@@ -250,7 +294,8 @@
       const minLots = parseOpt('f-lots');
       const excludeFin = document.getElementById('f-exclude-fin').checked;
 
-      const filtered = allStocks.filter(s => {
+      // 先套基本面＋市場篩選，統計各線型數量顯示在按鈕上
+      const baseFiltered = allStocks.filter(s => {
         if (currentMarket !== 'all' && s.market !== currentMarket) return false;
         if (excludeFin && s.is_finance) return false;
         if (search && !s.code.includes(search) && !s.name.toLowerCase().includes(search)) return false;
@@ -263,7 +308,18 @@
         return true;
       });
 
-      // 依目前篩選集合即時計算 5 因子名次加總
+      const counts = { '剛剛反轉': 0, '整理待變': 0, '多頭延續': 0 };
+      baseFiltered.forEach(s => {
+        if (counts[s.tech_status] !== undefined) counts[s.tech_status]++;
+      });
+      document.getElementById('tech-剛剛反轉').textContent = `剛剛反轉 (${counts['剛剛反轉']})`;
+      document.getElementById('tech-整理待變').textContent = `整理待變 (${counts['整理待變']})`;
+      document.getElementById('tech-多頭延續').textContent = `多頭延續 (${counts['多頭延續']})`;
+
+      const filtered = currentTech === 'all'
+        ? baseFiltered
+        : baseFiltered.filter(s => s.tech_status === currentTech);
+
       let scored = filtered.map(s => ({ ...s, score: 0 }));
       if (scored.length) {
         const rPe = assignRank(scored, x => x.pe, false);
@@ -277,8 +333,19 @@
       }
 
       scored.sort((a, b) => {
+        if (sortKey === 'tech_status') {
+          const oa = TECH_ORDER[a.tech_status] || 99;
+          const ob = TECH_ORDER[b.tech_status] || 99;
+          const cmp = oa - ob;
+          return cmp === 0 ? a.score - b.score : (sortDesc ? -cmp : cmp);
+        }
         const va = a[sortKey];
         const vb = b[sortKey];
+        // 空值一律沉底
+        if (va == null && vb == null) return a.score - b.score;
+        if (va == null) return 1;
+        if (vb == null) return -1;
+
         let cmp = 0;
         if (typeof va === 'string') cmp = va.localeCompare(vb, 'zh-Hant');
         else cmp = va - vb;
@@ -286,18 +353,18 @@
         return sortDesc ? -cmp : cmp;
       });
 
-      // 更新排序箭頭
-      ['score', 'code', 'market', 'price', 'pe', 'pb', 'yield', 'op_margin', 'rev_yoy', 'lots'].forEach(k => {
+      const sortCols = ['score', 'code', 'market', 'tech_status', 'price', 'pe', 'pb', 'yield', 'op_margin', 'rev_yoy', 'box_amp', 'bias20', 'vol_ratio', 'lots'];
+      sortCols.forEach(k => {
         const el = document.getElementById(`sort-${k}`);
         if (el) el.textContent = k === sortKey ? (sortDesc ? '↓' : '↑') : '';
       });
 
       document.getElementById('result-count').textContent =
-        `符合條件：${scored.length} 檔（共 ${allStocks.length} 檔股票池）`;
+        `符合條件：${scored.length} 檔（基本面過關 ${baseFiltered.length} 檔／總池 ${allStocks.length} 檔）`;
 
       const tbody = document.getElementById('stock-tbody');
       if (!scored.length) {
-        tbody.innerHTML = '<tr><td colspan="11" class="py-10 text-center text-slate-400">沒有符合目前條件的股票，可點擊上方「放寬挖寶」或手動調整數值。</td></tr>';
+        tbody.innerHTML = '<tr><td colspan="15" class="py-10 text-center text-slate-400">沒有符合目前條件的股票，可點「優質＋剛剛反轉」或適度放寬基本面門檻。</td></tr>';
         document.getElementById('table-footer').classList.add('hidden');
         return;
       }
@@ -309,27 +376,42 @@
           : 'bg-purple-500/15 text-purple-300 border-purple-500/30';
         const yoyClass = s.rev_yoy >= 0 ? 'text-emerald-400' : 'text-rose-400';
         const yoySign = s.rev_yoy > 0 ? '+' : '';
+        const yahooSuffix = s.market === '上市' ? 'TW' : 'TWO';
+        const chartUrl = `https://tw.stock.yahoo.com/quote/${encodeURIComponent(s.code)}.${yahooSuffix}/technical-analysis`;
+
+        const ampTxt = s.box_amp == null ? '--' : `${s.box_amp.toFixed(1)}%`;
+        const biasTxt = s.bias20 == null ? '--' : `${s.bias20 > 0 ? '+' : ''}${s.bias20.toFixed(1)}%`;
+        const biasClass = s.bias20 == null ? 'text-slate-500' : (s.bias20 >= 0 ? 'text-emerald-300' : 'text-rose-300');
+        const volTxt = s.vol_ratio == null ? '--' : `${s.vol_ratio.toFixed(2)}x`;
+        const volClass = s.vol_ratio != null && s.vol_ratio >= 1.3 ? 'text-amber-300 font-semibold' : 'text-slate-400';
+
         return `
           <tr class="hover:bg-slate-800/50 transition-colors">
-            <td class="py-2.5 px-3 text-center text-xs text-slate-500">${idx + 1}</td>
-            <td class="py-2.5 px-3 text-right font-mono text-xs text-cyan-300">${s.score.toFixed(1)}</td>
-            <td class="py-2.5 px-3">
+            <td class="py-2.5 px-2.5 text-center text-xs text-slate-500">${idx + 1}</td>
+            <td class="py-2.5 px-2.5 text-right font-mono text-xs text-cyan-300">${s.score.toFixed(1)}</td>
+            <td class="py-2.5 px-2.5">
               <div class="flex items-center gap-2">
                 <button onclick="copyCode('${escapeHtml(s.code)}', this)" title="點擊複製代號"
                   class="font-mono font-semibold text-white hover:text-cyan-400 transition-colors">${escapeHtml(s.code)}</button>
                 <span class="text-slate-200">${escapeHtml(s.name)}</span>
+                <a href="${chartUrl}" target="_blank" rel="noopener noreferrer"
+                  class="text-[11px] px-1.5 py-0.5 rounded bg-slate-800 text-slate-300 hover:bg-cyan-700 hover:text-white transition-colors">K線</a>
               </div>
             </td>
-            <td class="py-2.5 px-3 text-center">
+            <td class="py-2.5 px-2.5 text-center">
               <span class="text-[11px] px-2 py-0.5 rounded-full border ${mktBadge}">${escapeHtml(s.market)}</span>
             </td>
-            <td class="py-2.5 px-3 text-right font-mono text-white">${s.price.toFixed(2)}</td>
-            <td class="py-2.5 px-3 text-right font-mono text-slate-200">${s.pe.toFixed(2)}</td>
-            <td class="py-2.5 px-3 text-right font-mono text-slate-200">${s.pb.toFixed(2)}</td>
-            <td class="py-2.5 px-3 text-right font-mono text-amber-300">${s.yield.toFixed(2)}%</td>
-            <td class="py-2.5 px-3 text-right font-mono text-slate-200">${s.op_margin.toFixed(2)}%</td>
-            <td class="py-2.5 px-3 text-right font-mono ${yoyClass}">${yoySign}${s.rev_yoy.toFixed(2)}%</td>
-            <td class="py-2.5 px-3 text-right font-mono text-slate-300">${s.lots.toLocaleString()}</td>
+            <td class="py-2.5 px-2.5 text-center">${techBadge(s.tech_status)}</td>
+            <td class="py-2.5 px-2.5 text-right font-mono text-white">${s.price.toFixed(2)}</td>
+            <td class="py-2.5 px-2.5 text-right font-mono text-slate-200">${s.pe.toFixed(2)}</td>
+            <td class="py-2.5 px-2.5 text-right font-mono text-slate-200">${s.pb.toFixed(2)}</td>
+            <td class="py-2.5 px-2.5 text-right font-mono text-amber-300">${s.yield.toFixed(2)}%</td>
+            <td class="py-2.5 px-2.5 text-right font-mono text-slate-200">${s.op_margin.toFixed(2)}%</td>
+            <td class="py-2.5 px-2.5 text-right font-mono ${yoyClass}">${yoySign}${s.rev_yoy.toFixed(2)}%</td>
+            <td class="py-2.5 px-2.5 text-right font-mono text-slate-300">${ampTxt}</td>
+            <td class="py-2.5 px-2.5 text-right font-mono ${biasClass}">${biasTxt}</td>
+            <td class="py-2.5 px-2.5 text-right font-mono ${volClass}">${volTxt}</td>
+            <td class="py-2.5 px-2.5 text-right font-mono text-slate-300">${s.lots.toLocaleString()}</td>
           </tr>
         `;
       }).join('');
