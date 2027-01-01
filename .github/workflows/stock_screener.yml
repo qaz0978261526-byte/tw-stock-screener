@@ -1,9 +1,9 @@
-name: Weekly TW Stock Screener
+name: Daily TW Stock Screener
 
 on:
   schedule:
-    # 台灣時間 (UTC+8) 每週五 20:15 自動更新（想改平日每天更新可改 '15 12 * * 1-5'）
-    - cron: '15 12 * * 5'
+    # 台灣時間 (UTC+8) 週一至週五 20:15 自動更新
+    - cron: '15 12 * * 1-5'
   workflow_dispatch:
   push:
     branches: [main]
