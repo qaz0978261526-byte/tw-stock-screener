@@ -94,7 +94,7 @@
     <!-- Reminder -->
     <div class="bg-amber-500/10 border border-amber-500/30 rounded-xl px-4 py-2.5 text-xs text-amber-200/90 leading-relaxed">
       線型規則：<strong>剛剛反轉</strong>＝前期 21 日整理振幅 ≤ 22%、月季線糾結且季線止跌，近 3 日帶量（≥ 1.3 倍均量）剛站上 5/20/60MA 或突破箱型、且月線乖離 ≤ 8%；
-      <strong>整理待變</strong>＝低振幅壓縮貼近月季線、等待出量表態。僅針對預篩池（PE ≤ 25、PB ≤ 4、營益率 ≥ 0%、量 ≥ 300 張）抓取 K 線，點「K線」可直接打開技術圖複核。
+      <strong>整理待變</strong>＝低振幅壓縮貼近月季線、等待出量表態。僅針對預篩池（PE ≤ 25、PB ≤ 4、量 ≥ 300 張）抓取 K 線，點「K線」可直接打開技術圖複核。
     </div>
 
     <!-- Table -->
@@ -159,7 +159,8 @@
     }
 
     function assignRank(items, getter, desc = false) {
-      const sorted = items.map(getter).slice().sort((a, b) => desc ? b - a : a - b);
+      const valid = items.map(getter).filter(v => v != null);
+      const sorted = valid.slice().sort((a, b) => desc ? b - a : a - b);
       const posMap = new Map();
       sorted.forEach((v, idx) => {
         if (!posMap.has(v)) posMap.set(v, []);
@@ -169,7 +170,11 @@
       posMap.forEach((ps, v) => {
         avgMap.set(v, ps.reduce((a, b) => a + b, 0) / ps.length);
       });
-      return items.map(x => avgMap.get(getter(x)));
+      const fallbackRank = items.length;
+      return items.map(x => {
+        const v = getter(x);
+        return v == null ? fallbackRank : avgMap.get(v);
+      });
     }
 
     async function loadData() {
@@ -182,7 +187,7 @@
         allStocks = Array.isArray(data.items) ? data.items : [];
 
         if (!allStocks.length) {
-          metaEl.textContent = '尚未產出選股資料，請先至 GitHub Actions 手動執行 Weekly TW Stock Screener。';
+          metaEl.textContent = '尚未產出選股資料，請先至 GitHub Actions 手動執行 Daily TW Stock Screener。';
           tbody.innerHTML = '<tr><td colspan="15" class="py-10 text-center text-slate-400">目前沒有股票資料</td></tr>';
           return;
         }
@@ -294,7 +299,6 @@
       const minLots = parseOpt('f-lots');
       const excludeFin = document.getElementById('f-exclude-fin').checked;
 
-      // 先套基本面＋市場篩選，統計各線型數量顯示在按鈕上
       const baseFiltered = allStocks.filter(s => {
         if (currentMarket !== 'all' && s.market !== currentMarket) return false;
         if (excludeFin && s.is_finance) return false;
@@ -302,8 +306,8 @@
         if (maxPe !== null && s.pe > maxPe) return false;
         if (maxPb !== null && s.pb > maxPb) return false;
         if (minYield !== null && s.yield < minYield) return false;
-        if (minOpm !== null && s.op_margin < minOpm) return false;
-        if (minYoy !== null && s.rev_yoy < minYoy) return false;
+        if (minOpm !== null && (s.op_margin == null || s.op_margin < minOpm)) return false;
+        if (minYoy !== null && (s.rev_yoy == null || s.rev_yoy < minYoy)) return false;
         if (minLots !== null && s.lots < minLots) return false;
         return true;
       });
@@ -341,7 +345,6 @@
         }
         const va = a[sortKey];
         const vb = b[sortKey];
-        // 空值一律沉底
         if (va == null && vb == null) return a.score - b.score;
         if (va == null) return 1;
         if (vb == null) return -1;
@@ -374,8 +377,9 @@
         const mktBadge = s.market === '上市'
           ? 'bg-cyan-500/15 text-cyan-300 border-cyan-500/30'
           : 'bg-purple-500/15 text-purple-300 border-purple-500/30';
-        const yoyClass = s.rev_yoy >= 0 ? 'text-emerald-400' : 'text-rose-400';
-        const yoySign = s.rev_yoy > 0 ? '+' : '';
+        const opmTxt = s.op_margin == null ? '--' : `${s.op_margin.toFixed(2)}%`;
+        const yoyTxt = s.rev_yoy == null ? '--' : `${s.rev_yoy > 0 ? '+' : ''}${s.rev_yoy.toFixed(2)}%`;
+        const yoyClass = s.rev_yoy == null ? 'text-slate-500' : (s.rev_yoy >= 0 ? 'text-emerald-400' : 'text-rose-400');
         const yahooSuffix = s.market === '上市' ? 'TW' : 'TWO';
         const chartUrl = `https://tw.stock.yahoo.com/quote/${encodeURIComponent(s.code)}.${yahooSuffix}/technical-analysis`;
 
@@ -406,8 +410,8 @@
             <td class="py-2.5 px-2.5 text-right font-mono text-slate-200">${s.pe.toFixed(2)}</td>
             <td class="py-2.5 px-2.5 text-right font-mono text-slate-200">${s.pb.toFixed(2)}</td>
             <td class="py-2.5 px-2.5 text-right font-mono text-amber-300">${s.yield.toFixed(2)}%</td>
-            <td class="py-2.5 px-2.5 text-right font-mono text-slate-200">${s.op_margin.toFixed(2)}%</td>
-            <td class="py-2.5 px-2.5 text-right font-mono ${yoyClass}">${yoySign}${s.rev_yoy.toFixed(2)}%</td>
+            <td class="py-2.5 px-2.5 text-right font-mono text-slate-200">${opmTxt}</td>
+            <td class="py-2.5 px-2.5 text-right font-mono ${yoyClass}">${yoyTxt}</td>
             <td class="py-2.5 px-2.5 text-right font-mono text-slate-300">${ampTxt}</td>
             <td class="py-2.5 px-2.5 text-right font-mono ${biasClass}">${biasTxt}</td>
             <td class="py-2.5 px-2.5 text-right font-mono ${volClass}">${volTxt}</td>
