@@ -1,0 +1,84 @@
+name: Weekly TW Stock Screener
+
+on:
+  schedule:
+    # 台灣時間 (UTC+8) 每週五 20:15 自動更新
+    - cron: '15 12 * * 5'
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths:
+      - 'index.html'
+
+permissions:
+  contents: write
+  pages: write
+  id-token: write
+
+concurrency:
+  group: "pages"
+  cancel-in-progress: false
+
+jobs:
+  screen:
+    if: github.event_name != 'push'
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repo
+        uses: actions/checkout@v4
+
+      - name: Setup Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+
+      - name: Install dependencies
+        run: pip install requests
+
+      - name: Run stock screener
+        run: python screener.py
+
+      - name: Commit and push updated data
+        run: |
+          git config --local user.email "github-actions[bot]@users.noreply.github.com"
+          git config --local user.name "github-actions[bot]"
+          git add stocks.json
+          if ! git diff --staged --quiet; then
+            git commit -m "chore: update TW stock screener data $(date +'%Y-%m-%d')"
+            git push
+          fi
+
+  deploy:
+    needs: screen
+    if: always() && (needs.screen.result == 'success' || needs.screen.result == 'skipped')
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout latest main
+        uses: actions/checkout@v4
+        with:
+          ref: main
+
+      - name: Prepare static site
+        run: |
+          mkdir -p _site
+          cp index.html _site/
+          if [ -f stocks.json ]; then
+            cp stocks.json _site/
+          else
+            echo '{"updated_at":"","markets":[],"items":[]}' > _site/stocks.json
+          fi
+
+      - name: Setup Pages
+        uses: actions/configure-pages@v5
+
+      - name: Upload artifact
+        uses: actions/upload-pages-artifact@v3
+        with:
+          path: _site
+
+      - name: Deploy to GitHub Pages
+        id: deployment
+        uses: actions/deploy-pages@v4
